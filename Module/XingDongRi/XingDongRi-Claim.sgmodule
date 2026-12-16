@@ -1,11 +1,11 @@
 #!name=全球通星动日权益领取（预检版）
-#!desc=捕获当前登录会话，手动预检权益参数；未核实请求体前禁止自动提交。
-#!arguments=product_id:3453,mode:preview
-#!arguments-desc=product_id 为权益 ID；当前仅支持 mode=preview，防止未经验证的领取请求。
+#!desc=打开权益页面后自动捕获会话并立即执行本地预检，系统通知提示结果。尚未启用真实领取。
+#!arguments=product_id:3453,mode:preview,notify:1
+#!arguments-desc=product_id：权益产品数字 ID（默认 3453）；mode：preview 为本地预检，暂不支持真实领取；notify：1 开启系统通知，0 关闭。打开权益页面自动预检，无需手动刷新；面板可再次预检。
 [MITM]
 hostname = %APPEND% qqt.cmicrwx.cn
 [Script]
-XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,timeout=5
-XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}",timeout=15
+XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=5
+XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=15
 [Panel]
-XDR-Claim-Panel = title="星动日预检",content="打开权益页面捕获会话，再刷新预检。不会发起领取。",style=info,script-name=XDR-Claim-Once
+XDR-Claim-Panel = title="星动日预检",content="打开权益页面即自动预检；也可刷新面板手动检查。此版本不会领取。",style=info,script-name=XDR-Claim-Once
