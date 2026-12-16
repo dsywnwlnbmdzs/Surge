@@ -130,7 +130,7 @@ const attempts=sequence(()=>notOpen);
 assert.deepEqual(attempts.map(r=>r.count),Array(18).fill(1));
 assert.equal(attempts.flatMap(r=>r.notices).length,2);
 assert.deepEqual(sequence(i=>i<5?notOpen:{}).map(r=>r.count),plan.map((_,i)=>Number(i<=5)));
-assert.deepEqual(sequence(i=>({stock:i<8?100:10})).map(r=>r.count),plan.map((_,i)=>Number(i===8)));
+assert.deepEqual(sequence(i=>({stock:i<6?100:10})).map(r=>r.count),plan.map((_,i)=>Number(i===6)));
 assert.equal(sequence(()=>({stock:100})).flatMap(r=>r.notices).length,2);
 for(const reason of [{status:15},{status:null},{status:9,msg:'操作频繁，活动尚未开始'},{status:9,msg:'未获得资格'}])
   assert.equal(sequence(()=>reason).reduce((s,r)=>s+r.count,0),1);
@@ -148,3 +148,22 @@ const busy=mock();
 run({...early,db:busy,time:'09:59:59',...notOpen,overlap:()=>assert.equal(run({...open,db:busy}).count,0)});
 assert.equal(run({...open,db:busy,time:'10:00:01'}).count,1);
 console.log('OK slow query, late 429 and pending submission across 10:00:00');
+const fullRun=sequence(()=>({stock:100}));
+assert.equal(fullRun.flatMap(r=>r.gets).length,7);
+assert.match(fullRun[6].notices[0][0],/已领满/);
+const sold={status:9,msg:'今日已领满'};
+const responseFull=sequence(i=>i<5?notOpen:sold);
+assert.equal(responseFull.reduce((n,r)=>n+r.count,0),7);
+assert.equal(responseFull.flatMap(r=>r.gets).length,7);
+const released=sequence(i=>i<5?notOpen:i===5?sold:{});
+assert.match(released[6].notices[0][0],/受理/);
+for (const after of [notOpen,{http:500},{delay:1300},{stock:100},{status:null}]) {
+  const results=sequence(i=>i<5?notOpen:i===5?sold:after);
+  assert.equal(results.flatMap(r=>r.gets).length,7);
+}
+const nextDay=mock();
+run({...open,db:nextDay,stock:100});
+run({...open,db:nextDay,stock:100,time:'10:00:01'});
+assert.equal(run({...open,db:{...nextDay},date:'2026-12-17'}).count,1);
+assert.equal(run({db:nextDay,time:'10:01:00'}).count,1);
+console.log('OK full inventory, sold-out reply, restock, one final check, manual and next day');
