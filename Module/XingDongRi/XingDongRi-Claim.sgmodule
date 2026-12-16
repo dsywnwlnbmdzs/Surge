@@ -6,6 +6,8 @@
 hostname = %APPEND% qqt.cmicrwx.cn
 [Script]
 XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=5
-XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=15\nXDR-Stock-Scan = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/stock_scan.js,argument="notify={{{notify}}}",timeout=30
+XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=15
+XDR-Stock-Scan = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/stock_scan.js,argument="notify={{{notify}}}",timeout=30
 [Panel]
 XDR-Claim-Panel = title="星动日预检",content="打开权益页面即自动预检；也可刷新面板手动检查。此版本不会领取。",style=info,script-name=XDR-Claim-Once
+XDR-Stock-Panel = title="星动日库存扫描",content="查询四个阶段并显示服务端实际返回的权益 ID。只读，不领取。",style=info,script-name=XDR-Stock-Scan
