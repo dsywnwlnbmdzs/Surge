@@ -1,14 +1,11 @@
-#!name=全球通星动日权益单次测试
-#!desc=手动选择权益 ID，先查询当期领取比例；仅 stock=100% 时允许单次提交测试。默认 preview，不会提交。
-#!arguments=product_id:3453,phase:1,channel_code:75628,is_random:0,mode:preview
-#!arguments-desc=product_id 填权益 ID；phase 填对应阶段 1-4；channel_code 默认 75628；is_random 默认 0；mode=preview 只预检，mode=submit 才会提交一次。仅用于已确认 stock=100% 的已领完权益测试。
-
+#!name=全球通星动日权益领取（预检版）
+#!desc=捕获当前登录会话，手动预检权益参数；未核实请求体前禁止自动提交。
+#!arguments=product_id:3453,mode:preview
+#!arguments-desc=product_id 为权益 ID；当前仅支持 mode=preview，防止未经验证的领取请求。
 [MITM]
 hostname = %APPEND% qqt.cmicrwx.cn
-
 [Script]
-XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=capture_session.js,timeout=5
-XDR-Claim-Once = type=generic,script-path=claim_once.js,argument="product_id={{{product_id}}}&phase={{{phase}}}&channel_code={{{channel_code}}}&is_random={{{is_random}}}&mode={{{mode}}}",timeout=35
-
+XDR-Capture-Session = type=http-request,pattern=^https://qqt\\.cmicrwx\\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,timeout=5
+XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}",timeout=15
 [Panel]
-XDR-Claim-Panel = title="星动日单次测试",content="先打开星动日页面让模块捕获登录会话，再点刷新执行。默认 preview；确认后将 mode 改为 submit。",style=info,script-name=XDR-Claim-Once
+XDR-Claim-Panel = title="星动日预检",content="打开权益页面捕获会话，再刷新预检。不会发起领取。",style=info,script-name=XDR-Claim-Once
