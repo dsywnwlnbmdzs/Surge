@@ -1,7 +1,7 @@
 #!name=全球通星动日权益领取（预检版）
 #!desc=选择 product_id 后执行会话预检；打开权益页面自动捕获会话并通知。当前版本尚未启用真实领取。
 #!arguments=product_id:3453,mode:preview,notify:1
-#!arguments-desc=product_id（只填数字）：3453 QQ音乐豪华绿钻月卡 | 3432 哔哩哔哩月度大会员 | 3460 喜马拉雅会员月卡 | 3458 WPS超级会员月卡 | 3455 网易云音乐黑胶VIP月卡 | 3462 知乎盐选会员月卡。mode：当前仅 preview 预检。notify：1 开启系统通知，0 关闭。channelCode=75628、isRandom=0 自动配置，无需填写。
+#!arguments-desc=product_id（只填数字）：\n3453 — QQ音乐豪华绿钻月卡\n3432 — 哔哩哔哩月度大会员\n3460 — 喜马拉雅会员月卡\n3458 — WPS超级会员月卡\n3455 — 网易云音乐黑胶VIP月卡\n3462 — 知乎盐选会员月卡\nmode：preview（当前仅预检）\nnotify：1 开启通知，0 关闭\nchannelCode=75628、isRandom=0 自动配置，无需填写。
 [MITM]
 hostname = %APPEND% qqt.cmicrwx.cn
 [Script]
