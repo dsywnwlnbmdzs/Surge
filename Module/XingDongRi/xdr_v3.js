@@ -1,4 +1,4 @@
-// XingDongRi 3.0. Panel refresh timers only render local state.
+// XingDongRi 3.1. Panel refresh timers only render local state.
 (function () {
   const catalog = {"3453": ["QQ音乐豪华绿钻月卡", 1],
     "3432": ["哔哩哔哩月度大会员", 2],
@@ -47,12 +47,12 @@
   const page=root+'res/wap/xdrNormal.html?sspId='+(/^\d{5}$/.test(channel)?channel:'75628');
   const modes={preview:'只读',manual:'手动',auto:'自动＋手动',reset:'核实解锁'};
   const guide='打开星动日登录，刷新权益列表';
-  const schedule=read('stop.'+id)===day?'今日自动已停止':'09:59:50 尝试 · 10:00 复查';
+  const schedule=read('stop.'+id)===day?'今日自动已停止':'09:59:50–10:00:30 最多 9 轮';
   const scan='scan3.'+id;
   const icon={info:['info.circle','#3478F6'],ok:['checkmark.circle','#16A36B'],warn:['exclamationmark.triangle','#E88C18'],error:['xmark.circle','#DD4848']};
   function finish(title,detail,state='info',notice=false,link=false) {
     if (notice && args.notify!=='0') {
-      const dedup='notice3.'+id+'.'+(observe?'observe':link && !read(pending) && !title.includes('失败')?'login':action);
+      const dedup='notice3.'+id+'.'+(scheduled && finalRound && !link?'final':observe?'observe':link && !read(pending) && !title.includes('失败')?'login':action);
       const old=read(dedup).split('|');
       if (tap || old[1]!==title || Date.now()-Number(old[0])>60000) {
         write(dedup,Date.now()+'|'+title);
@@ -71,10 +71,27 @@
     console.log('[XDR] '+id+' '+action+' '+title+' '+detail);
     return finish(title,detail,state,true,link);
   }
+  // A late wake-up only runs the current slot. Never replay missed slots.
+  const slots=[-10,-6,-3,0,2,5,10,20,30];
+  const opening=Date.parse(day+'T10:00:00+08:00');
+  const offset=()=>(Date.now()-opening)/1000;
+  const start=offset();
+  const round=slots.filter(t=>t<=start).length;
+  const scheduled=!panel && !observe && !prepare;
+  const finalRound=round===slots.length;
+  const roundKey='round31.'+id;
+  const token=day+'-'+round;
   function clockOK(){
-    const t=now().slice(11,19);
-    return now().startsWith(day) && (prepare?t>='09:59:30'&&t<'09:59:50':
-      action==='early'?t>='09:59:50'&&t<'10:00:00':action==='open'&&t>='10:00:00'&&t<'10:00:30');
+    const t=offset();
+    if (prepare) return t>=-30 && t<slots[0];
+    return round>0 && t<(finalRound?35:slots[round]) &&
+      (action==='early'?t<0:action==='open' && t>=0);
+  }
+  function waiting(detail) {
+    const text='第 '+round+'/9 轮 · '+detail;
+    write(last,JSON.stringify(['等待下一轮',now().slice(11,19)+' '+text,'info']));
+    console.log('[XDR] '+id+' '+text);
+    return finish('等待下一轮',text,'info',round===1);
   }
   if (!panel && !observe && (!auto || trigger || typeof $cronexp==='undefined' || !clockOK())) return $done({});
   if (!item || !Object.prototype.hasOwnProperty.call(modes,mode))
@@ -142,7 +159,7 @@
     return finish('列表已验证',summary(row)+' · 未提交\n'+(auto?schedule:preview?'预览模式仅查询':'回 Surge 刷新领取面板提交'),'info',true);
   }
   const done=read(monthly);
-  if (!panel && read('ran3.'+action+'.'+id)===day) return $done({});
+  if (scheduled && read(roundKey)===token) return $done({});
   if (!panel && (done || read('stop.'+id)===day)) return $done({});
   if (manual && mode==='reset') {
     if (!tap) return finish('核实后解锁','仅确认官方未受理后刷新，随后改回原模式','warn');
@@ -152,6 +169,7 @@
     return finish('解锁完成','未提交，请改回所需模式','info',true);
   }
   if (!stock && done) return finish('本月已处理',done,'ok',tap);
+  if (scheduled && read(pending) && Date.now()-Number(read('attempt.'+id))<8000) return $done({});
   if (!stock && read(pending)) return finish('结果待核实','请查官方记录。确认未受理后用 reset 解锁','warn',tap||prepare,true);
   if (!cookie || read('invalid3')) return finish(cookie?'需重新登录':'未获取会话',guide+'\n登录后回此刷新查验','warn',tap||prepare||!panel,true);
   if (!/^\d{5}$/.test(channel)) return finish('渠道异常',guide,'warn',tap||prepare,true);
@@ -171,7 +189,10 @@
     $httpClient.get({...options,url:root+'normal/normalNewProdList?phase='+phase},(e,r,b)=>cb(parseList(decode(e,r,b))));
   }
   function processTarget(info,extra=''){
+    if (scheduled && (!clockOK() || read(roundKey)!==token || read(monthly) || read(pending) || read('stop.'+id)===day)) return $done({});
     if (info.error) {
+      if (!panel && (info.login || info.error.includes('HTTP 429') || /频繁|限流|验证码/.test(info.error))) write('stop.'+id,day);
+      if (scheduled && !finalRound && info.error==='网络异常或超时') return waiting('查询超时');
       if (stock || preview) write(inventory,stamp()+' · '+info.error);
       return report(info.login?'需重新登录':'库存检查失败',info.error+' · 未提交','error',true);
     }
@@ -182,17 +203,21 @@
     if (prepare && problem) return report('定时检查异常',problem+'，请检查活动页','warn',true);
     if (stock || preview || prepare) return report(prepare?'定时检查':problem?'请核对权益':'库存已更新',
       summary(row)+(prepare?' · 09:59:50 尝试':extra||' · 未提交'),problem?'warn':'info');
-    if (problem) return report('未提交',problem);
-    if (!manual && Number(row.stock)>=100) {
-      if (action==='open') write('stop.'+id,day);
-      return report('未提交',action==='early'?'进度 100%，整点再查':'已领满 100%，今日停止');
+    if (problem) {
+      if (scheduled && row) write('stop.'+id,day);
+      return report('未提交',problem);
     }
-    if (!manual && (!clockOK() || read('stop.'+id)===day || read('ran3.'+action+'.'+id)===day)) return $done({});
-    if (read(monthly)||read(pending)||Date.now()-Number(read('attempt.'+id))<5000)
+    if (!manual && Number(row.stock)>=100) {
+      if (!finalRound) return waiting('进度 100%，继续查库存');
+      write('stop.'+id,day);
+      return report('未提交','第 9/9 轮仍满，今日停止');
+    }
+    const elapsed=Date.now()-Number(read('attempt.'+id));
+    if (read(monthly)||read(pending)||(manual && elapsed<5000))
       return finish('已跳过','已提交或正在处理，请稍后核对','warn',manual);
     if (!write(pending,day)) return finish('未提交','无法写入防重复记录','error',true);
     write('attempt.'+id,Date.now());
-    if (!manual) write('ran3.'+action+'.'+id,day);
+
     const body='productId='+id+'&receivePhone=&channelCode='+channel+'&isRandom=0&sourece=2';
     $httpClient.post({...options,url:root+'normal/initNormalNewQy',body,
       headers:{...options.headers,'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'}},(e,r,b)=>{
@@ -201,14 +226,19 @@
       if (error) return report('提交结果未知',error+'，请核实后再试','error',true);
       const ok=code==='1'||code==='15';
       const title=code==='1'?'领取已受理':code==='15'?'本月已领取':'领取失败';
-      const retry=!manual && !ok && action==='early' && /尚未开始|未到领取时间|还未开始|未开放|已抢完|已领完|未到活动时间|未到开抢时间/.test(msg);
-      const detail='status='+code+' · '+(code==='1'?'24 小时内核对到账':code==='15'?'本月不再重复领取':msg||'请查看官方页面')+(retry?'，整点再查':'');
+      const retry=scheduled && offset()<30 && !finalRound && !ok && !login &&
+        !/频繁|限流|验证码|风控|稍后再试|资格|已领取|次数|禁止/.test(msg) &&
+        (/尚未开始|未到领取时间|还未开始|未开放|未到活动时间|未到开抢时间|活动未开始/.test(msg) ||
+          (action==='early' && /已抢完|已领完/.test(msg)));
+      const detail='status='+code+' · '+(code==='1'?'24 小时内核对到账':code==='15'?'本月不再重复领取':msg||'请查看官方页面');
       if (ok && !write(monthly,title+' · '+detail)) return report(title,detail+'，本地记录异常','warn');
       if (!manual && !retry) write('stop.'+id,day);
       write(pending,'');
+      if (retry) return waiting(detail);
       return report(title,detail,ok?'ok':'error',!!login);
     });
   }
+  if (scheduled && !write(roundKey,token)) return finish('未提交','无法记录轮次','error',true);
   if (!stock) return query(item[1],processTarget);
   const results={};
   [1,2,3,4].forEach(phase=>query(phase,info=>{

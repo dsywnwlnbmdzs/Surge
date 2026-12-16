@@ -100,7 +100,7 @@ assert.equal((mod.match(/type=cron/g)||[]).length,3);
 assert(!mod.includes('claim_v2.js'));
 console.log('OK session lifecycle, QQ external item, passive panels, four phases, stale locks, overlapping requests, privacy and module');
 const saturated=mock();
-for (const t of [early,open]) {
+for (const t of [early,{...open,time:"10:00:30"}]) {
   const r=run({...t,db:saturated,stock:100});
   assert.equal(r.count,0);
   assert.equal(r.notices.length,1);
@@ -112,3 +112,28 @@ for (const [i,t] of [{...early,action:'prepare',time:'09:59:30'},early,open].ent
 for (const t of [early,open,observe,{action:'stock',trigger:'button'},{}])
   assert.equal(run({...t,db:mock(),notify:0}).notices.length,0);
 console.log('OK separate final notices, missing session deduplication, silent mode');
+const plan=['09:59:50','09:59:54','09:59:57','10:00:00','10:00:02','10:00:05','10:00:10','10:00:20','10:00:30'];
+assert(mod.includes('"50,54,57 59 9 * * *"'));
+assert(mod.includes('"0,2,5,10,20,30 0 10 * * *"'));
+function sequence(options) {
+  const shared=mock();
+  return plan.map((time,i)=>{
+    const config={...(i<3?early:open),time,db:shared,...options(i)};
+    const result=run(config);
+    assert.equal(run(config).count,0,'duplicate '+time);
+    return result;
+  });
+}
+const notOpen={status:9,msg:'活动尚未开始'};
+const attempts=sequence(()=>notOpen);
+assert.deepEqual(attempts.map(r=>r.count),Array(9).fill(1));
+assert.equal(attempts.flatMap(r=>r.notices).length,2);
+assert.deepEqual(sequence(i=>i<3?notOpen:{}).map(r=>r.count),[1,1,1,1,0,0,0,0,0]);
+assert.deepEqual(sequence(i=>({stock:i<5?100:10})).map(r=>r.count),[0,0,0,0,0,1,0,0,0]);
+assert.equal(sequence(()=>({stock:100})).flatMap(r=>r.notices).length,2);
+for(const reason of [{status:15},{status:null},{status:9,msg:'操作频繁，活动尚未开始'},{status:9,msg:'未获得资格'}])
+  assert.equal(sequence(()=>reason).reduce((s,r)=>s+r.count,0),1);
+assert.equal(sequence(()=>({http:429})).flatMap(r=>r.gets).length,1);
+assert.equal(run({...open,time:'10:00:36'}).count,0);
+assert.equal(run({...early,time:'10:00:00'}).count,0);
+console.log('OK nine slots, no replay, delayed availability, exact opening, terminal responses and rate limit');
