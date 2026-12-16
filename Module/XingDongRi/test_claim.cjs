@@ -3,7 +3,7 @@ const code = fs.readFileSync(__dirname+'/xdr_v3.js','utf8');
 const catalog = require('./entitlements.js');
 const mock = () => ({'xdr.session.cookie':'dummy'});
 function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==='manual'?'button':'',
-  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,observeBody,overlap,date='2026-12-16'}={}) {
+  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,observeBody,overlap,delay=0,date='2026-12-16'}={}) {
   const calls=[], notices=[],results=[],gets=[],logs=[];
   const example={id:+id,stock,isOwn:false,isRandom:false,status:0,isHide:null,...row};
   const bodyFor=phase=>JSON.stringify({status:'1',data:{phase,prodList:missing?[]:
@@ -13,7 +13,7 @@ function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==
     console:{log:x=>logs.push(x)},
     $response:{status:http,body:observeBody||bodyFor(1)},
     $trigger:trigger,$cronexp:action==='manual'?undefined:'cron',
-    Date:class extends Date {static now(){return Date.parse(date+'T'+time+'+08:00')}},
+    Date:class extends Date {static now(){return Date.parse(date+'T'+time+'+08:00')+(gets.length?delay:0)}},
     $persistentStore:{read:k=>db[k],write:(v,k)=>{db[k]=v;}},
     $notification:{post:(...args)=>notices.push(args)},$done:x=>results.push(x),
     $httpClient:{
@@ -112,13 +112,14 @@ for (const [i,t] of [{...early,action:'prepare',time:'09:59:30'},early,open].ent
 for (const t of [early,open,observe,{action:'stock',trigger:'button'},{}])
   assert.equal(run({...t,db:mock(),notify:0}).notices.length,0);
 console.log('OK separate final notices, missing session deduplication, silent mode');
-const plan=['09:59:50','09:59:54','09:59:57','10:00:00','10:00:02','10:00:05','10:00:10','10:00:20','10:00:30'];
-assert(mod.includes('"50,54,57 59 9 * * *"'));
-assert(mod.includes('"0,2,5,10,20,30 0 10 * * *"'));
+const plan=['09:59:50','09:59:54','09:59:57','09:59:58','09:59:59',
+  ...Array.from({length:11},(_,i)=>'10:00:'+String(i).padStart(2,'0')),'10:00:20','10:00:30'];
+assert(mod.includes('"50,54,57,58,59 59 9 * * *"'));
+assert(mod.includes('"0,1,2,3,4,5,6,7,8,9,10,20,30 0 10 * * *"'));
 function sequence(options) {
   const shared=mock();
   return plan.map((time,i)=>{
-    const config={...(i<3?early:open),time,db:shared,...options(i)};
+    const config={...(i<5?early:open),time,db:shared,...options(i)};
     const result=run(config);
     assert.equal(run(config).count,0,'duplicate '+time);
     return result;
@@ -126,14 +127,24 @@ function sequence(options) {
 }
 const notOpen={status:9,msg:'活动尚未开始'};
 const attempts=sequence(()=>notOpen);
-assert.deepEqual(attempts.map(r=>r.count),Array(9).fill(1));
+assert.deepEqual(attempts.map(r=>r.count),Array(18).fill(1));
 assert.equal(attempts.flatMap(r=>r.notices).length,2);
-assert.deepEqual(sequence(i=>i<3?notOpen:{}).map(r=>r.count),[1,1,1,1,0,0,0,0,0]);
-assert.deepEqual(sequence(i=>({stock:i<5?100:10})).map(r=>r.count),[0,0,0,0,0,1,0,0,0]);
+assert.deepEqual(sequence(i=>i<5?notOpen:{}).map(r=>r.count),plan.map((_,i)=>Number(i<=5)));
+assert.deepEqual(sequence(i=>({stock:i<8?100:10})).map(r=>r.count),plan.map((_,i)=>Number(i===8)));
 assert.equal(sequence(()=>({stock:100})).flatMap(r=>r.notices).length,2);
 for(const reason of [{status:15},{status:null},{status:9,msg:'操作频繁，活动尚未开始'},{status:9,msg:'未获得资格'}])
   assert.equal(sequence(()=>reason).reduce((s,r)=>s+r.count,0),1);
 assert.equal(sequence(()=>({http:429})).flatMap(r=>r.gets).length,1);
 assert.equal(run({...open,time:'10:00:36'}).count,0);
 assert.equal(run({...early,time:'10:00:00'}).count,0);
-console.log('OK nine slots, no replay, delayed availability, exact opening, terminal responses and rate limit');
+console.log('OK 18 slots, no replay, delayed availability, exact opening, terminal responses and rate limit');
+const slow=mock();
+assert.equal(run({...early,db:slow,time:'09:59:59',delay:1100}).count,0);
+assert.equal(run({...open,db:slow}).count,1);
+const limited=mock();
+run({...early,db:limited,time:'09:59:59',delay:1100,http:429});
+assert.equal(run({...open,db:limited,time:'10:00:01'}).gets.length,0);
+const busy=mock();
+run({...early,db:busy,time:'09:59:59',...notOpen,overlap:()=>assert.equal(run({...open,db:busy}).count,0)});
+assert.equal(run({...open,db:busy,time:'10:00:01'}).count,1);
+console.log('OK slow query, late 429 and pending submission across 10:00:00');

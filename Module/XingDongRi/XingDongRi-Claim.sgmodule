@@ -1,17 +1,17 @@
-#!name=全球通星动日权益领取 · 3.1
+#!name=全球通星动日权益领取 · 3.2
 #!desc=先登录星动日并刷新权益列表。上方面板查库存，下方面板手动领取。仅在阅读同意活动规则后启用提交。
 #!arguments=product_id:3453,mode:preview,notify:1
-#!arguments-desc=product_id（只填数字）：\n3453 — QQ音乐豪华绿钻月卡\n3432 — 哔哩哔哩月度大会员\n3460 — 喜马拉雅会员月卡\n3458 — WPS超级会员月卡\n3455 — 网易云音乐黑胶VIP月卡\n3462 — 知乎盐选会员月卡\nmode 填 preview 只查、manual 手动、auto 手动和自动、reset 核实后解锁\n自动按北京时间 09:59:30 检查、09:59:50 至 10:00:30 最多 9 轮，设备需设北京时间\nnotify 填 1 开启通知、0 关闭\nmanual 或 auto 刷新领取面板会真实提交，可能占用本月名额。
+#!arguments-desc=product_id（只填数字）：\n3453 — QQ音乐豪华绿钻月卡\n3432 — 哔哩哔哩月度大会员\n3460 — 喜马拉雅会员月卡\n3458 — WPS超级会员月卡\n3455 — 网易云音乐黑胶VIP月卡\n3462 — 知乎盐选会员月卡\nmode 填 preview 只查、manual 手动、auto 手动和自动、reset 核实后解锁\n自动按北京时间 09:59:30 检查、09:59:57 至 10:00:10 每秒一轮，全程最多 18 轮，设备需设北京时间\nnotify 填 1 开启通知、0 关闭\nmanual 或 auto 刷新领取面板会真实提交，可能占用本月名额。
 [MITM]
 hostname = %APPEND% qqt.cmicrwx.cn
 [Script]
 XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/normal/normalNewProdList[?],script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=5
-XDR-Check-List = type=http-response,requires-body=true,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/normal/normalNewProdList[?],script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=31,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=observe",timeout=16
-XDR-Stock-Scan = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=31,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=stock",timeout=16
-XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=31,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=manual",timeout=16
-XDR-Prepare = type=cron,cronexp="30 59 9 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=31,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=prepare",timeout=16
-XDR-Claim-Auto = type=cron,cronexp="50,54,57 59 9 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=31,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=early",timeout=16
-XDR-Claim-Open = type=cron,cronexp="0,2,5,10,20,30 0 10 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=31,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=open",timeout=16
+XDR-Check-List = type=http-response,requires-body=true,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/normal/normalNewProdList[?],script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=32,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=observe",timeout=16
+XDR-Stock-Scan = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=32,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=stock",timeout=16
+XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=32,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=manual",timeout=16
+XDR-Prepare = type=cron,cronexp="30 59 9 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=32,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=prepare",timeout=16
+XDR-Claim-Auto = type=cron,cronexp="50,54,57,58,59 59 9 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=32,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=early",timeout=16
+XDR-Claim-Open = type=cron,cronexp="0,1,2,3,4,5,6,7,8,9,10,20,30 0 10 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/xdr_v3.js?v=32,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=open",timeout=16
 [Panel]
 XDR-Stock-Panel = title="星动日 · 会话与库存",content="先登录活动页并刷新权益列表，再点这里查库存",style=info,script-name=XDR-Stock-Scan,update-interval=30
 XDR-Claim-Panel = title="星动日 · 领取",content="预览只查。手动或自动模式点此刷新会提交领取",style=info,script-name=XDR-Claim-Once,update-interval=30

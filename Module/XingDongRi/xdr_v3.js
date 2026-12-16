@@ -1,4 +1,4 @@
-// XingDongRi 3.1. Panel refresh timers only render local state.
+// XingDongRi 3.2. Panel refresh timers only render local state.
 (function () {
   const catalog = {"3453": ["QQ音乐豪华绿钻月卡", 1],
     "3432": ["哔哩哔哩月度大会员", 2],
@@ -47,7 +47,7 @@
   const page=root+'res/wap/xdrNormal.html?sspId='+(/^\d{5}$/.test(channel)?channel:'75628');
   const modes={preview:'只读',manual:'手动',auto:'自动＋手动',reset:'核实解锁'};
   const guide='打开星动日登录，刷新权益列表';
-  const schedule=read('stop.'+id)===day?'今日自动已停止':'09:59:50–10:00:30 最多 9 轮';
+  const schedule=read('stop.'+id)===day?'今日自动已停止':'09:59:50–10:00:30 最多 18 轮';
   const scan='scan3.'+id;
   const icon={info:['info.circle','#3478F6'],ok:['checkmark.circle','#16A36B'],warn:['exclamationmark.triangle','#E88C18'],error:['xmark.circle','#DD4848']};
   function finish(title,detail,state='info',notice=false,link=false) {
@@ -72,14 +72,14 @@
     return finish(title,detail,state,true,link);
   }
   // A late wake-up only runs the current slot. Never replay missed slots.
-  const slots=[-10,-6,-3,0,2,5,10,20,30];
+  const slots=[-10,-6,-3,-2,-1,0,1,2,3,4,5,6,7,8,9,10,20,30];
   const opening=Date.parse(day+'T10:00:00+08:00');
   const offset=()=>(Date.now()-opening)/1000;
   const start=offset();
   const round=slots.filter(t=>t<=start).length;
   const scheduled=!panel && !observe && !prepare;
   const finalRound=round===slots.length;
-  const roundKey='round31.'+id;
+  const roundKey='round32.'+id;
   const token=day+'-'+round;
   function clockOK(){
     const t=offset();
@@ -88,7 +88,7 @@
       (action==='early'?t<0:action==='open' && t>=0);
   }
   function waiting(detail) {
-    const text='第 '+round+'/9 轮 · '+detail;
+    const text='第 '+round+'/'+slots.length+' 轮 · '+detail;
     write(last,JSON.stringify(['等待下一轮',now().slice(11,19)+' '+text,'info']));
     console.log('[XDR] '+id+' '+text);
     return finish('等待下一轮',text,'info',round===1);
@@ -189,9 +189,14 @@
     $httpClient.get({...options,url:root+'normal/normalNewProdList?phase='+phase},(e,r,b)=>cb(parseList(decode(e,r,b))));
   }
   function processTarget(info,extra=''){
+    // A delayed rate limit still stops subsequent rounds, even after its slot expired.
+    if (!panel && info.error && (info.login || info.error.includes('HTTP 429') || /频繁|限流|验证码/.test(info.error))) {
+      write('stop.'+id,day);
+      if (read(monthly) || read(pending)) return $done({});
+      return report('已停止自动领取',info.error,'error',!!info.login);
+    }
     if (scheduled && (!clockOK() || read(roundKey)!==token || read(monthly) || read(pending) || read('stop.'+id)===day)) return $done({});
     if (info.error) {
-      if (!panel && (info.login || info.error.includes('HTTP 429') || /频繁|限流|验证码/.test(info.error))) write('stop.'+id,day);
       if (scheduled && !finalRound && info.error==='网络异常或超时') return waiting('查询超时');
       if (stock || preview) write(inventory,stamp()+' · '+info.error);
       return report(info.login?'需重新登录':'库存检查失败',info.error+' · 未提交','error',true);
@@ -210,7 +215,7 @@
     if (!manual && Number(row.stock)>=100) {
       if (!finalRound) return waiting('进度 100%，继续查库存');
       write('stop.'+id,day);
-      return report('未提交','第 9/9 轮仍满，今日停止');
+      return report('未提交','第 '+round+'/'+slots.length+' 轮仍满，今日停止');
     }
     const elapsed=Date.now()-Number(read('attempt.'+id));
     if (read(monthly)||read(pending)||(manual && elapsed<5000))
