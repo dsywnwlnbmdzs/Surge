@@ -7,7 +7,7 @@ function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==
   const checks=[],calls=[], notices=[],results=[],gets=[],logs=[];
   const example={id:+id,stock,isOwn:false,isRandom:false,status:0,isHide:null,...row};
   const bodyFor=phase=>JSON.stringify({status:'1',data:{phase,prodList:missing?[]:
-    action==='stock'?catalog.filter(x=>x.phase===phase).map(x=>({...example,id:+x.productId})):[example]}});
+    (action==='stock'||mode==='preview')?catalog.filter(x=>x.phase===phase).map(x=>({...example,id:+x.productId})):[example]}});
   vm.runInNewContext(code,{
     $argument:'product_id='+id+'&mode='+mode+'&action='+action+'&notify='+notify,
     console:{log:x=>logs.push(x)},
@@ -24,7 +24,7 @@ function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==
         }
         const phase=Number(o.url.slice(-1));
         gets.push(phase);
-        if (action!=='stock') assert.equal(phase,catalog.find(x=>x.productId===id).phase);
+        if (action!=='stock' && mode!=='preview') assert.equal(phase,catalog.find(x=>x.productId===id).phase);
         cb(null,{status:phase===failPhase?failStatus:http},bodyFor(phase));
       },
       post:(o,cb)=>{
@@ -92,14 +92,14 @@ run({db:timeout,status:null});
 assert.match(run({db:timeout,mode:'reset'}).title,/稍候/);
 assert.match(run({db:timeout,mode:'reset',time:'10:01:00'}).title,/解锁完成/);
 assert.equal(run({db:timeout,time:'10:01:01'}).count,1);
-assert.equal(run({db:mock(),mode:'preview'}).gets.length,1);
+assert.equal(run({db:mock(),mode:'preview'}).gets.length,4);
 assert.equal(run({mode:'auto',trigger:'auto-interval'}).gets.length,0);
 const failure=run({status:-1,msg:'未登录 13800000000 test@example.com'});
 assert(!JSON.stringify(failure).includes('13800000000'));
 assert(!JSON.stringify(failure).includes('dummy'));
 const mod=fs.readFileSync(__dirname+'/XingDongRi-Claim.sgmodule','utf8');
 assert.equal((mod.match(/\d{4} — /g)||[]).length,6);
-assert.equal((mod.match(/update-interval=30/g)||[]).length,2);
+assert.equal((mod.match(/update-interval=30/g)||[]).length,1);
 assert.equal((mod.match(/type=cron/g)||[]).length,3);
 assert(!mod.includes('claim_v2.js'));
 console.log('OK session lifecycle, QQ external item, passive panels, four phases, stale locks, overlapping requests, privacy and module');
@@ -202,7 +202,7 @@ assert.equal(run({...early,action:'prepare',db:freshDB,time:'09:59:30'}).checks.
 assert.equal(run({...early,db:freshDB,stock:100}).checks.length,0);
 assert.match(run({db:freshDB,action:'stock',trigger:'auto-interval',time:'10:01:00'}).title,/待核验/);
 assert.equal(run({db:freshDB,stock:5,auth:expired}).count,0);
-assert(mod.includes('XDR-Logout') && mod.includes('v=34'));
+assert(mod.includes('XDR-Logout') && mod.includes('xdr_v3.js?v=35'));
 console.log('OK guest catalog, login redirects, invalid JSON, zero quota, expiry, logout and recovery');
 const mixed=run({action:'stock',trigger:'button',stock:5,failPhase:3,failStatus:401});
 assert.match(mixed.title,/重新登录/);
@@ -221,3 +221,22 @@ visit({});
 assert.equal(jar['xdr.session.cookie'],'');
 assert.equal(jar['xdr.invalid3'],'1');
 console.log('OK partial 401 response, changed session, removed session');
+assert.equal(mod.split('[Panel]')[1].trim().split('\n').length,1);
+assert(!mod.includes('XDR-Stock-Scan'));
+const unified=mock();
+const previewPanel=run({db:unified,mode:'preview',stock:17});
+assert.equal(previewPanel.count,0);
+assert.deepEqual(previewPanel.gets,[1,2,3,4]);
+assert.equal(previewPanel.logs.filter(x=>x.includes('Phase')).length,4);
+for(const mode of ['manual','auto','preview']) {
+  const state=run({db:unified,mode,trigger:'auto-interval',time:'09:59:51'});
+  assert.equal(state.gets.length+state.checks.length+state.count+state.notices.length,0);
+  assert.match(state.content,/17%/);
+  if(mode==='auto') assert.match(state.content,/09:59:54/);
+  assert.equal(state.content.includes('刷新即提交'),mode!=='preview');
+}
+assert.equal(run({db:unified,mode:'auto'}).count,1);
+const completed=run({db:unified,mode:'auto',trigger:'auto-interval'});
+assert.match(completed.title,/本月已处理/);
+assert(!completed.content.includes('刷新即提交'));
+console.log('OK single panel, preview logs, safe refresh, next slot and monthly completion');
