@@ -5,7 +5,7 @@
 [MITM]
 hostname = %APPEND% qqt.cmicrwx.cn
 [Script]
-XDR-Capture-Session = type=http-request,pattern=^https://qqt\\.cmicrwx\\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,timeout=5
+XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,timeout=5
 XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}",timeout=15
 [Panel]
 XDR-Claim-Panel = title="星动日预检",content="打开权益页面捕获会话，再刷新预检。不会发起领取。",style=info,script-name=XDR-Claim-Once
