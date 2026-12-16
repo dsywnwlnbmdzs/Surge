@@ -3,7 +3,9 @@
   const cookie = $persistentStore.read("xdr.session.cookie") || "";
   const referer = $persistentStore.read("xdr.session.referer") || "https://qqt.cmicrwx.cn/2016tyjf/xhmqqthy/res/wap/xdrNormal.html";
   const ua = $persistentStore.read("xdr.session.ua") || "Mozilla/5.0";
-  const notify = !String($argument || "").includes("notify=0");
+  const args = String(typeof $argument === "string" ? $argument : "");
+  const notify = !/(?:^|&)notify=0(?:&|$)/.test(args);
+  const selected = (args.match(/(?:^|&)product_id=(\d+)(?:&|$)/) || [])[1] || "3453";
   const phases = [1,2,3,4];
   const known = {
     "3453":"QQ音乐豪华绿钻月卡","3432":"哔哩哔哩月度大会员","3460":"喜马拉雅会员月卡",
@@ -33,7 +35,11 @@
     if(errors.length)out.push("异常："+errors.join("；"));
     const summary=out.join("\n");
     console.log("[XDR] "+summary.replace(/\n/g," | "));
-    if(notify)$notification.post("星动日 · 库存扫描完成","只读查询结果",summary.slice(0,1800));
+    const target=found[selected];
+    const ratio=target && target.stock !== null && target.stock !== undefined && String(target.stock).trim() !== "" ? Number(target.stock) : NaN;
+    const label=known[selected] || ("权益 "+selected);
+    const short=target ? (Number.isFinite(ratio) ? "已领取 "+ratio+"% · "+(ratio>=100?"已领满":"未领满") : "领取比例未知") : (errors.length?"查询不完整，请查看日志":"未在返回列表中");
+    if(notify)$notification.post("星动日 · 库存查询",label,short+(errors.length?"；部分阶段异常":"")+"；未提交领取");
     $done({title:"星动日库存扫描",content:summary,icon:errors.length?"exclamationmark.triangle":"checkmark.circle"});
   }
   phases.forEach(phase=>{
