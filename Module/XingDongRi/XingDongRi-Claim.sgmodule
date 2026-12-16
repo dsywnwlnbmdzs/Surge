@@ -1,0 +1,14 @@
+#!name=全球通星动日权益单次测试
+#!desc=手动选择权益 ID，先查询当期领取比例；仅 stock=100% 时允许单次提交测试。默认 preview，不会提交。
+#!arguments=product_id:3453,phase:1,channel_code:75628,is_random:0,mode:preview
+#!arguments-desc=product_id 填权益 ID；phase 填对应阶段 1-4；channel_code 默认 75628；is_random 默认 0；mode=preview 只预检，mode=submit 才会提交一次。仅用于已确认 stock=100% 的已领完权益测试。
+
+[MITM]
+hostname = %APPEND% qqt.cmicrwx.cn
+
+[Script]
+XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=capture_session.js,timeout=5
+XDR-Claim-Once = type=generic,script-path=claim_once.js,argument="product_id={{{product_id}}}&phase={{{phase}}}&channel_code={{{channel_code}}}&is_random={{{is_random}}}&mode={{{mode}}}",timeout=35
+
+[Panel]
+XDR-Claim-Panel = title="星动日单次测试",content="先打开星动日页面让模块捕获登录会话，再点刷新执行。默认 preview；确认后将 mode 改为 submit。",style=info,script-name=XDR-Claim-Once
