@@ -1,30 +1,38 @@
 const vm = require('node:vm'), fs = require('node:fs'), assert = require('node:assert/strict');
-const code = fs.readFileSync(__dirname+'/claim_v2.js','utf8');
+const code = fs.readFileSync(__dirname+'/xdr_v3.js','utf8');
 const catalog = require('./entitlements.js');
 const mock = () => ({'xdr.session.cookie':'dummy'});
 function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==='manual'?'button':'',
-  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false}={}) {
-  const calls=[], notices=[],results=[];
+  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,observeBody,overlap,date='2026-12-16'}={}) {
+  const calls=[], notices=[],results=[],gets=[],logs=[];
+  const example={id:+id,stock,isOwn:false,isRandom:false,status:0,isHide:null,...row};
+  const bodyFor=phase=>JSON.stringify({status:'1',data:{phase,prodList:missing?[]:
+    action==='stock'?catalog.filter(x=>x.phase===phase).map(x=>({...example,id:+x.productId})):[example]}});
   vm.runInNewContext(code,{
     $argument:'product_id='+id+'&mode='+mode+'&action='+action+'&notify='+notify,
+    console:{log:x=>logs.push(x)},
+    $response:{status:http,body:observeBody||bodyFor(1)},
     $trigger:trigger,$cronexp:action==='manual'?undefined:'cron',
-    Date:class extends Date {static now(){return Date.parse('2026-12-16T'+time+'+08:00')}},
+    Date:class extends Date {static now(){return Date.parse(date+'T'+time+'+08:00')}},
     $persistentStore:{read:k=>db[k],write:(v,k)=>{db[k]=v;}},
     $notification:{post:(...args)=>notices.push(args)},$done:x=>results.push(x),
     $httpClient:{
       get:(o,cb)=>{
-        assert(o.url.endsWith('phase='+catalog.find(x=>x.productId===id).phase));
-        cb(null,{status:200},JSON.stringify({status:1,data:{prodList:missing?[]:[{id:+id,stock,isRandom:false}]}}));
+        const phase=Number(o.url.slice(-1));
+        gets.push(phase);
+        if (action!=='stock') assert.equal(phase,catalog.find(x=>x.productId===id).phase);
+        cb(null,{status:phase===failPhase?500:http},bodyFor(phase));
       },
       post:(o,cb)=>{
         calls.push(o.body);
+        if (overlap) overlap();
         assert.equal(o.body,'productId='+id+'&receivePhone=&channelCode=75628&isRandom=0&sourece=2');
         cb(status===null?'timeout':null,{status:200},JSON.stringify({status,msg}));
       }
     }
   });
   assert.equal(results.length,1);
-  return {count:calls.length,notices,title:results[0]?.title};
+  return {count:calls.length,notices,gets,logs,title:results[0]?.title,content:results[0]?.content};
 }
 for (const x of catalog) assert.equal(run({id:x.productId}).count,1);
 for(const x of [{mode:'preview'},{trigger:'auto-interval'},{trigger:''},{trigger:'editor'},{missing:true},{db:{}},{id:'9999'},{action:'early'}])
@@ -47,3 +55,60 @@ assert.match(run({status:null}).title,/未知/);
 assert.match(run({status:0}).title,/失败/);
 assert.match(run({status:1}).title,/受理/);
 console.log('OK',catalog.length,'products + manual, cron, retries, locks and notifications');
+const first={};
+const idle=run({db:first,trigger:'auto-interval'});
+assert.match(idle.title,/未获取会话/);
+assert.equal(idle.notices.length,0);
+assert.equal(run({db:first}).notices[0][3].action,'open-url');
+first['xdr.session.cookie']='dummy';
+const observe={db:first,action:'observe'};
+assert.equal(run(observe).notices.length,1);
+assert.equal(run(observe).notices.length,0);
+assert.match(run({db:first,action:'stock',trigger:'auto-interval'}).content,/100%/);
+assert.equal(run({db:first,http:401}).count,0);
+assert.match(run({db:first,trigger:''}).title,/重新登录/);
+run(observe);
+assert.equal(first['xdr.invalid3'],'');
+const scan=run({action:'stock',trigger:'button'});
+assert.deepEqual(scan.gets,[1,2,3,4]);
+assert.match(scan.content,/共 19 项/);
+assert.equal(scan.count,0);
+assert(scan.content.split('\n').length<=3);
+assert.match(run({action:'stock',trigger:'button',failPhase:4}).content,/1 期异常/);
+assert.equal(run({action:'stock',trigger:'auto-interval'}).gets.length,0);
+assert.equal(run({...early,action:'prepare',time:'09:59:30'}).count,0);
+assert.equal(run({action:'manual',row:{isOwn:false,isHide:'0',isReceived:'false',monthUsed:'0',isRandom:'false'}}).count,1);
+for (const row of [{isReceived:'1'},{monthUsed:true},{isHide:true},{isRandom:true},{stock:null}])
+  assert.equal(run({row}).count,0);
+const race=mock();
+run({...early,db:race,overlap:()=>assert.equal(run({db:race}).count,0)});
+assert.equal(run({db:race,date:'2027-01-01'}).count,1);
+const timeout=mock();
+run({db:timeout,status:null});
+assert.match(run({db:timeout,mode:'reset'}).title,/稍候/);
+assert.match(run({db:timeout,mode:'reset',time:'10:01:00'}).title,/解锁完成/);
+assert.equal(run({db:timeout,time:'10:01:01'}).count,1);
+assert.equal(run({db:mock(),mode:'preview'}).gets.length,1);
+assert.equal(run({mode:'auto',trigger:'auto-interval'}).gets.length,0);
+const failure=run({status:-1,msg:'未登录 13800000000 test@example.com'});
+assert(!JSON.stringify(failure).includes('13800000000'));
+assert(!JSON.stringify(failure).includes('dummy'));
+const mod=fs.readFileSync(__dirname+'/XingDongRi-Claim.sgmodule','utf8');
+assert.equal((mod.match(/\d{4} — /g)||[]).length,6);
+assert.equal((mod.match(/update-interval=30/g)||[]).length,2);
+assert.equal((mod.match(/type=cron/g)||[]).length,3);
+assert(!mod.includes('claim_v2.js'));
+console.log('OK session lifecycle, QQ external item, passive panels, four phases, stale locks, overlapping requests, privacy and module');
+const saturated=mock();
+for (const t of [early,open]) {
+  const r=run({...t,db:saturated,stock:100});
+  assert.equal(r.count,0);
+  assert.equal(r.notices.length,1);
+}
+const noSession={};
+for (const [i,t] of [{...early,action:'prepare',time:'09:59:30'},early,open].entries()) {
+  assert.equal(run({...t,db:noSession}).notices.length,i===0?1:0);
+}
+for (const t of [early,open,observe,{action:'stock',trigger:'button'},{}])
+  assert.equal(run({...t,db:mock(),notify:0}).notices.length,0);
+console.log('OK separate final notices, missing session deduplication, silent mode');

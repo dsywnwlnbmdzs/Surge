@@ -14,6 +14,10 @@ const XDR_ENTITLEMENTS = [
   { order: 12, name: "咪咕视频钻石会员月卡", productId: "4002", phase: 2 },
   { order: 13, name: "移动云盘AI图文权益包月卡", productId: "3941", phase: 3 },
   { order: 14, name: "手机碎屏不限额保障", productId: "3943", phase: 4 },
-  { order: 15, name: "综合意外保障家庭版", productId: "3908", phase: 4 }
+  { order: 15, name: "综合意外保障家庭版", productId: "3908", phase: 4 },
+  { order: 16, name: "星巴克15元会员礼包", productId: "3990", phase: 3 },
+  { order: 17, name: "库迪咖啡23元抵扣券", productId: "3437", phase: 3 },
+  { order: 18, name: "美团单车30天30次卡", productId: "3830", phase: 4 },
+  { order: 19, name: "Keep会员月卡", productId: "3440", phase: 4 }
 ];
 if (typeof module !== "undefined") module.exports = XDR_ENTITLEMENTS;
