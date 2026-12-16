@@ -1,13 +1,16 @@
-#!name=全球通星动日权益领取（预检版）
-#!desc=选择 product_id 后执行会话预检；打开权益页面自动捕获会话并通知。当前版本尚未启用真实领取。
+#!name=全球通星动日权益领取
+#!desc=库存面板只读。请先阅读并同意活动规则，再启用手动或自动自领。按北京时间运行，设备时区须为中国标准时间。
 #!arguments=product_id:3453,mode:preview,notify:1
-#!arguments-desc=product_id（只填数字）：\n3453 — QQ音乐豪华绿钻月卡\n3432 — 哔哩哔哩月度大会员\n3460 — 喜马拉雅会员月卡\n3458 — WPS超级会员月卡\n3455 — 网易云音乐黑胶VIP月卡\n3462 — 知乎盐选会员月卡\nmode：preview（当前仅预检）\nnotify：1 开启通知，0 关闭\nchannelCode=75628、isRandom=0 自动配置，无需填写。
+#!arguments-desc=product_id（只填数字）：\n3453 — QQ音乐豪华绿钻月卡\n3432 — 哔哩哔哩月度大会员\n3460 — 喜马拉雅会员月卡\n3458 — WPS超级会员月卡\n3455 — 网易云音乐黑胶VIP月卡\n3462 — 知乎盐选会员月卡\nmode 填 preview 只查、manual 手动、auto 手动及每天定时自领\nnotify 填 1 开启通知、0 关闭\n手动或自动模式刷新领取面板会真实提交，可能占用当月名额。
 [MITM]
 hostname = %APPEND% qqt.cmicrwx.cn
 [Script]
-XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=5
-XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_once.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=15
+XDR-Capture-Session = type=http-request,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/normal/normalNewProdList[?],script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/capture_session.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=5
+XDR-Check-List = type=http-response,requires-body=true,pattern=^https://qqt\.cmicrwx\.cn/2016tyjf/xhmqqthy/normal/normalNewProdList[?],script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/check_list.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}",timeout=5
 XDR-Stock-Scan = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/stock_scan.js,argument="product_id={{{product_id}}}&notify={{{notify}}}",timeout=30
+XDR-Claim-Once = type=generic,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_v2.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=manual",timeout=20
+XDR-Claim-Auto = type=cron,cronexp="50 59 9 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_v2.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=early",timeout=16
+XDR-Claim-Open = type=cron,cronexp="0 0 10 * * *",wake-system=true,script-path=https://raw.githubusercontent.com/dsywnwlnbmdzs/Surge/main/Module/XingDongRi/claim_v2.js,argument="product_id={{{product_id}}}&mode={{{mode}}}&notify={{{notify}}}&action=open",timeout=16
 [Panel]
-XDR-Claim-Panel = title="星动日预检",content="打开权益页面即自动预检；也可刷新面板手动检查。此版本不会领取。",style=info,script-name=XDR-Claim-Once
+XDR-Claim-Panel = title="星动日 · 领取",content="manual 或 auto 模式刷新会提交一次自领",style=info,script-name=XDR-Claim-Once
 XDR-Stock-Panel = title="星动日库存扫描",content="查询四个阶段并显示服务端实际返回的权益 ID。只读，不领取。",style=info,script-name=XDR-Stock-Scan
