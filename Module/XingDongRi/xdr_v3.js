@@ -1,4 +1,4 @@
-// XingDongRi 3.3. Panel refresh timers only render local state.
+// XingDongRi 3.4. Panel refresh timers only render local state.
 (function () {
   const catalog = {"3453": ["QQ音乐豪华绿钻月卡", 1],
     "3432": ["哔哩哔哩月度大会员", 2],
@@ -28,7 +28,7 @@
   const trigger=typeof $trigger==='string'?$trigger:'';
   const tap=trigger==='button';
   const manual=action==='manual', stock=action==='stock', panel=manual||stock;
-  const observe=action==='observe', prepare=action==='prepare';
+  const observe=action==='observe'||action==='logout', prepare=action==='prepare';
   const auto=mode==='auto', preview=mode==='preview';
   const item=/^\d{4}$/.test(id) && catalog[id];
   const label=item?item[0]+' ('+id+')':'请检查 product_id';
@@ -43,6 +43,10 @@
   const monthly='claim.'+day.slice(0,7)+'.'+id;
   const pending='pending.'+id, last='result3.'+id, inventory='stock3.'+id;
   const cookie=read('session.cookie');
+  const generation=read('generation34');
+  const current=()=>generation===read('generation34') && cookie===read('session.cookie');
+  const fresh=()=>!read('invalid3') && Number(read('auth34'))>0 &&
+    Date.now()>=Number(read('auth34')) && Date.now()-Number(read('auth34'))<65000;
   const channel=read('session.sspid')||'75628';
   const page=root+'res/wap/xdrNormal.html?sspId='+(/^\d{5}$/.test(channel)?channel:'75628');
   const modes={preview:'只读',manual:'手动',auto:'自动＋手动',reset:'核实解锁'};
@@ -61,7 +65,7 @@
     }
     if (!panel) return $done({});
     const [symbol,color]=icon[state];
-    const hint=manual && item && (auto||mode==='manual') && !read(monthly) && !read(pending) && cookie && !read('invalid3')
+    const hint=manual && item && (auto||mode==='manual') && !read(monthly) && !read(pending) && cookie && fresh()
       ? '\n刷新即提交'+(auto?' · '+schedule:''):'';
     $done({title:'星动日 · '+title,content:label+' · '+(modes[mode]||'模式错误')+'\n'+detail+hint,
       icon:symbol,'icon-color':color});
@@ -120,6 +124,7 @@
   function summary(row){
     const problem=reason(row);
     if (problem) return problem;
+    if (read('quota34')==='0') return '个人剩余次数为 0，请核对活动页';
     if (Number(row.stock)===100) return no(row.isOwn)&&now().slice(11,19)<'10:00:00'?
       '进度 100% · 10 点再查':'已领满 100%';
     return '已领 '+Number(row.stock)+'% · 未领满';
@@ -131,22 +136,66 @@
     if (http!==200) return {error:'服务异常 HTTP '+(http||'未知')};
     let json;
     try { json=JSON.parse(body); } catch (_) {return {error:'返回格式异常，请刷新官方页面',login:/登录|login/i.test(String(body))};}
+    const data=json && json.data;
+    const raw=String(json && (json.msg||json.message||json.errorMsg)||'');
+    const login=[json,data].some(x=>x && (no(x.isLogin)||no(x.loggedIn)||no(x.loginStatus)||no(x.isLoggedIn)||String(x.userLevel)==='-2')) ||
+      /未登[录陆]|登[录陆]状态异常|请.{0,5}登[录陆]|重新登[录陆]|登[录陆].{0,8}(失效|过期|超时)|会话.{0,6}(失效|过期|超时)|not.?logged|need.?login|unauthorized|(?:session|token).{0,10}(expired|invalid|失效|过期)/i.test(raw);
+    if (login) return {login:true,error:'登录已失效，请重新登录'};
     if (!json || !/^-?\d{1,6}$/.test(String(json.status))) return {error:'响应缺少有效状态码'};
     const code=String(json.status);
-    const msg=String(json.msg||'').replace(/<[^>]*>/g,'').replace(/[^\u4e00-\u9fff，。！、？]/g,'').slice(0,48);
-    return {code,msg,data:json.data,login:code!=='1'&&/登录|登陆|会话失效/.test(msg)};
+    const msg=raw.replace(/<[^>]*>/g,'').replace(/[^\u4e00-\u9fff，。！、？]/g,'').slice(0,48);
+    return {code,msg,data,login:false};
+  }
+  function invalidate(expired) {
+    write('auth34','');
+    write('invalid3',expired?'1':'unknown');
+    write('generation34',String(Date.now())+'-'+Math.random());
+    write(inventory,'');
+    write(scan,'');
+    write(last,'');
+  }
+  function authNotice(expired,notify=true) {
+    return finish(expired?'需重新登录':'会话待核验',expired?guide:'暂时无法确认登录，请刷新库存重试','warn',notify,true);
+  }
+  // The public catalog is accessible to guests. Only the personal quota endpoint
+  // can confirm a session. Zero available claims is a valid signed-in response.
+  function verify(next) {
+    if (scheduled && fresh()) return next();
+    $httpClient.get({...options,url:root+'member/func/queryIndexReceive.do',
+      headers:{...options.headers,'Cache-Control':'no-cache'}},(e,r,b)=>{
+      if (!current()) return authNotice(read('invalid3')==='1',false);
+      const result=decode(e,r,b);
+      const data=result.data;
+      const valid=result.code==='1' && data && /^\d+$/.test(String(data.enjoycollectabletimes));
+      if (!valid) {
+        const expired=!!result.login || read('invalid3')==='1';
+        invalidate(expired);
+        if (!panel && !observe && /429|频繁|限流|验证码/.test(result.error||result.msg||'')) write('stop.'+id,day);
+        return authNotice(expired);
+      }
+      write('invalid3','');
+      write('quota34',Number(data.enjoycollectabletimes));
+      write('auth34',Date.now());
+      next();
+    });
   }
   function parseList(result) {
-    if (result.login) write('invalid3','1');
+    if (result.login) {
+      if (current()) invalidate(true);
+      return {error:guide,login:true};
+    }
     const rows=result.data && result.data.prodList;
     if (result.code!=='1' || !Array.isArray(rows))
       return {error:result.error||result.msg||'列表响应异常',login:result.login};
     return {rows:rows.filter(x=>x && /^\d+$/.test(String(x.id)))};
   }
   function remember(row) {
-    write('invalid3','');
     write(inventory,stamp()+' · '+summary(row));
   }
+  const options={timeout:4,'auto-redirect':false,headers:{
+    Cookie:cookie,Referer:page,'User-Agent':read('session.ua')||'Mozilla/5.0',
+    'X-Requested-With':'XMLHttpRequest',Accept:'application/json, text/javascript, */*; q=0.01'
+  }};
   if (observe) {
     if (typeof $response==='undefined') return $done({});
     const result=decode(null,$response,$response.body);
@@ -154,18 +203,30 @@
       const key=Object.keys($request.headers).find(k=>k.toLowerCase()==='cookie');
       if (key && $request.headers[key]!==cookie) return $done({});
     }
-    const info=parseList(result);
-    if (info.error) return finish('列表检查失败',info.error,'warn',true,true);
-    if (!cookie) return finish('未获取会话',guide,'warn',true,true);
-    const row=info.rows.find(x=>String(x.id)===id);
-    if (!row && String(result.data.phase)!==String(item[1])) {
-      if (!read(inventory) || read('invalid3')) return finish('已获取会话','请打开第 '+item[1]+' 期查看目标权益','info',true);
+    if (action==='logout') {
+      if (result.code==='1' || result.login) {
+        invalidate(true);
+        write('session.cookie','');
+        return authNotice(true);
+      }
       return $done({});
     }
-    remember(row);
-    if (read(monthly)) return finish('本月已处理',read(monthly),'ok',true);
-    if (read(pending)) return finish('结果待核实','请先核对官方领取记录','warn',true,true);
-    return finish('列表已验证',summary(row)+' · 未提交\n'+(auto?schedule:preview?'预览模式仅查询':'回 Surge 刷新领取面板提交'),'info',true);
+    const info=parseList(result);
+    if (info.login) return authNotice(true);
+    if (info.error) return finish('列表检查失败',info.error,'warn',true,true);
+    if (!cookie) return finish(read('invalid3')==='1'?'需重新登录':'未获取会话',guide,'warn',true,true);
+    const row=info.rows.find(x=>String(x.id)===id);
+    if (!row && String(result.data.phase)!==String(item[1])) {
+      if (read('invalid3')) return authNotice(read('invalid3')==='1');
+      if (!read(inventory)) return finish('会话待核验','请打开第 '+item[1]+' 期查看目标权益','info',true);
+      return $done({});
+    }
+    return verify(()=>{
+      remember(row);
+      if (read(monthly)) return finish('本月已处理',read(monthly),'ok',true);
+      if (read(pending)) return finish('结果待核实','请先核对官方领取记录','warn',true,true);
+      return finish('登录已验证',summary(row)+' · 未提交\n'+(auto?schedule:preview?'预览模式仅查询':'回 Surge 刷新领取面板提交'),'info',true);
+    });
   }
   const done=read(monthly);
   if (scheduled && read(roundKey)===token) return $done({});
@@ -179,8 +240,12 @@
   }
   if (!stock && done) return finish('本月已处理',done,'ok',tap);
   if (scheduled && read(pending) && Date.now()-Number(read('attempt.'+id))<8000) return $done({});
+  if (read('invalid3')==='1' && !stock && read(pending)) return finish('需重新登录','请登录后核对上次领取结果','warn',tap||prepare,true);
   if (!stock && read(pending)) return finish('结果待核实','请查官方记录。确认未受理后用 reset 解锁','warn',tap||prepare,true);
-  if (!cookie || read('invalid3')) return finish(cookie?'需重新登录':'未获取会话',guide+'\n登录后回此刷新查验','warn',tap||prepare||!panel,true);
+  if (!cookie) return finish(read('invalid3')==='1'?'需重新登录':'未获取会话',guide,'warn',tap||!panel,true);
+  if (read('invalid3') && !stock && !prepare && !(manual && preview && tap))
+    return authNotice(read('invalid3')==='1',tap||prepare||scheduled);
+  if (panel && !tap && !fresh()) return authNotice(read('invalid3')==='1',false);
   if (!/^\d{5}$/.test(channel)) return finish('渠道异常',guide,'warn',tap||prepare,true);
   if (panel && !tap) {
     if (stock) return finish('会话与库存',(read(inventory)||'已有会话，刷新查库存')+'\n'+(read(scan)||'刷新只查库存，不会领取'),'info');
@@ -190,14 +255,11 @@
     }
     return finish(auto?'自动已开启':'手动领取',read(inventory)||'请先刷新库存面板');
   }
-  const options={timeout:4,'auto-redirect':false,headers:{
-    Cookie:cookie,Referer:page,'User-Agent':read('session.ua')||'Mozilla/5.0',
-    'X-Requested-With':'XMLHttpRequest',Accept:'application/json, text/javascript, */*; q=0.01'
-  }};
   function query(phase,cb){
     $httpClient.get({...options,url:root+'normal/normalNewProdList?phase='+phase},(e,r,b)=>cb(parseList(decode(e,r,b))));
   }
   function processTarget(info,extra=''){
+    if (info.login || !current() || read('invalid3')) return authNotice(info.login || read('invalid3')==='1');
     // A delayed rate limit still stops subsequent rounds, even after its slot expired.
     if (!panel && info.error && (info.login || info.error.includes('HTTP 429') || /频繁|限流|验证码/.test(info.error))) {
       write('stop.'+id,day);
@@ -236,7 +298,10 @@
     $httpClient.post({...options,url:root+'normal/initNormalNewQy',body,
       headers:{...options.headers,'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'}},(e,r,b)=>{
       const {code,msg,error,login}=decode(e,r,b);
-      if (login) write('invalid3','1');
+      if (login) {
+        if (current()) invalidate(true);
+        return finish('需重新登录','领取结果待核实，请登录后检查官方记录','warn',true,true);
+      }
       if (error) return report('提交结果未知',error+'，请核实后再试','error',true);
       const ok=code==='1'||code==='15';
       const title=code==='1'?'领取已受理':code==='15'?'本月已领取':'领取失败';
@@ -260,21 +325,25 @@
   if (scheduled && !write(roundKey,token)) return finish('未提交','无法记录轮次','error',true);
   // Reserve the last check before I/O. Even a slow or failed lookup cannot start another round.
   if (confirming && !write('stop.'+id,day)) return finish('未提交','无法记录最后一次复查','error',true);
-  if (!stock) return query(item[1],processTarget);
-  const results={};
-  [1,2,3,4].forEach(phase=>query(phase,info=>{
-    results[phase]=info;
-    if (Object.keys(results).length!==4) return;
-    let total=0,filled=0,failed=0;
-    Object.keys(results).forEach(p=>{
-      const rows=results[p].rows;
-      if (!rows) { failed++;return; }
-      total+=rows.length;
-      filled+=rows.filter(x=>Number(x.stock)>=100).length;
-      console.log('[XDR] Phase '+p+' '+rows.map(x=>x.id+' '+(catalog[x.id]||['其他权益'])[0]+' '+summary(x)).join(' | '));
-    });
-    const stats='共 '+total+' 项 · 已满 '+filled+' 项'+(failed?' · '+failed+' 期异常':'');
-    write(scan,stamp()+' '+stats);
-    processTarget(results[item[1]],'\n'+stats);
-  }));
+  return verify(()=>{
+    if (scheduled && (!clockOK() || read(roundKey)!==token)) return $done({});
+    if (!stock) return query(item[1],processTarget);
+    const results={};
+    [1,2,3,4].forEach(phase=>query(phase,info=>{
+      results[phase]=info;
+      if (Object.keys(results).length!==4) return;
+      if (!current() || read('invalid3')) return authNotice(read('invalid3')==='1');
+      let total=0,filled=0,failed=0;
+      Object.keys(results).forEach(p=>{
+        const rows=results[p].rows;
+        if (!rows) { failed++;return; }
+        total+=rows.length;
+        filled+=rows.filter(x=>Number(x.stock)>=100).length;
+        console.log('[XDR] Phase '+p+' '+rows.map(x=>x.id+' '+(catalog[x.id]||['其他权益'])[0]+' '+summary(x)).join(' | '));
+      });
+      const stats='共 '+total+' 项 · 已满 '+filled+' 项'+(failed?' · '+failed+' 期异常':'');
+      write(scan,stamp()+' '+stats);
+      processTarget(results[item[1]],'\n'+stats);
+    }));
+  });
 })();

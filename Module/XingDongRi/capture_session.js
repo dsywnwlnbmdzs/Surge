@@ -6,14 +6,21 @@
     return key ? String(h[key] || "") : "";
   }
   const cookie = header("Cookie");
+  if (cookie !== ($persistentStore.read("xdr.session.cookie") || "")) {
+    $persistentStore.write("", "xdr.auth34");
+    $persistentStore.write(String(Date.now()), "xdr.generation34");
+    if (!cookie) {
+      $persistentStore.write("", "xdr.session.cookie");
+      $persistentStore.write("1", "xdr.invalid3");
+    }
+  }
   if (cookie) {
     $persistentStore.write(cookie, "xdr.session.cookie");
     const referer = header("Referer");
     const ua = header("User-Agent");
     if (referer) {
-      $persistentStore.write(referer, "xdr.session.referer");
       const m = referer.match(/[?&]sspId=([^&#]+)/i);
-      if (m) $persistentStore.write(decodeURIComponent(m[1]).slice(0,5), "xdr.session.sspid");
+      if (m && /^\d{5}/.test(m[1])) $persistentStore.write(m[1].slice(0,5), "xdr.session.sspid");
     }
     if (ua) $persistentStore.write(ua, "xdr.session.ua");
     console.log("[XDR] Session context captured; credential values redacted");

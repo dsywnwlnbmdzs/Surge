@@ -3,8 +3,8 @@ const code = fs.readFileSync(__dirname+'/xdr_v3.js','utf8');
 const catalog = require('./entitlements.js');
 const mock = () => ({'xdr.session.cookie':'dummy'});
 function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==='manual'?'button':'',
-  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,observeBody,overlap,delay=0,date='2026-12-16'}={}) {
-  const calls=[], notices=[],results=[],gets=[],logs=[];
+  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,failStatus=500,observeBody,overlap,delay=0,auth={status:'1',data:{enjoycollectabletimes:1}},authHttp=200,date='2026-12-16'}={}) {
+  const checks=[],calls=[], notices=[],results=[],gets=[],logs=[];
   const example={id:+id,stock,isOwn:false,isRandom:false,status:0,isHide:null,...row};
   const bodyFor=phase=>JSON.stringify({status:'1',data:{phase,prodList:missing?[]:
     action==='stock'?catalog.filter(x=>x.phase===phase).map(x=>({...example,id:+x.productId})):[example]}});
@@ -18,10 +18,14 @@ function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==
     $notification:{post:(...args)=>notices.push(args)},$done:x=>results.push(x),
     $httpClient:{
       get:(o,cb)=>{
+        if(o.url.endsWith('/member/func/queryIndexReceive.do')) {
+          checks.push('member');
+          return cb(null,{status:authHttp},typeof auth==='string'?auth:JSON.stringify(auth));
+        }
         const phase=Number(o.url.slice(-1));
         gets.push(phase);
         if (action!=='stock') assert.equal(phase,catalog.find(x=>x.productId===id).phase);
-        cb(null,{status:phase===failPhase?500:http},bodyFor(phase));
+        cb(null,{status:phase===failPhase?failStatus:http},bodyFor(phase));
       },
       post:(o,cb)=>{
         calls.push(o.body);
@@ -32,7 +36,7 @@ function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==
     }
   });
   assert.equal(results.length,1);
-  return {count:calls.length,notices,gets,logs,title:results[0]?.title,content:results[0]?.content};
+  return {checks,count:calls.length,notices,gets,logs,title:results[0]?.title,content:results[0]?.content};
 }
 for (const x of catalog) assert.equal(run({id:x.productId}).count,1);
 for(const x of [{mode:'preview'},{trigger:'auto-interval'},{trigger:''},{trigger:'editor'},{missing:true},{db:{}},{id:'9999'},{action:'early'}])
@@ -167,3 +171,53 @@ run({...open,db:nextDay,stock:100,time:'10:00:01'});
 assert.equal(run({...open,db:{...nextDay},date:'2026-12-17'}).count,1);
 assert.equal(run({db:nextDay,time:'10:01:00'}).count,1);
 console.log('OK full inventory, sold-out reply, restock, one final check, manual and next day');
+const expired={status:'1',data:{isLogin:false,enjoycollectabletimes:0}};
+for (const opt of [{auth:expired},{auth:{status:'1',data:{userLevel:'-2',enjoycollectabletimes:0}}},
+  {auth:{msg:'登录已过期'}},{authHttp:302},{authHttp:401},{auth:'<html>登录</html>'}]) {
+  const state=mock();
+  const a=run({db:state,stock:5,...opt});
+  assert.match(a.title,/重新登录/);
+  assert.equal(a.gets.length+a.count,0);
+  const guest=run({...observe,db:state,stock:5,...opt});
+  assert(!JSON.stringify(guest).includes('未领满'));
+  assert.equal(state['xdr.invalid3'],'1');
+  assert.match(run({action:'stock',db:state,trigger:'auto-interval'}).title,/重新登录/);
+  assert.equal(run({...open,db:state}).count,0);
+  assert.match(run({db:state,action:'stock',trigger:'button',stock:5}).content,/未领满/);
+}
+for (const auth of [{status:'1',data:{prodList:[]}},'bad json',{status:0}]) {
+  const a=run({auth,stock:5});
+  assert.equal(a.count,0);
+  assert.match(a.title,/待核验/);
+}
+const zero=run({auth:{status:1,data:{enjoycollectabletimes:0}},mode:'preview',stock:5});
+assert.match(zero.content,/次数为 0/);
+const logoutDB=mock();
+run({...observe,db:logoutDB});
+run({db:logoutDB,action:'logout',observeBody:'{"status":"1"}'});
+assert.equal(logoutDB['xdr.session.cookie'],'');
+assert.match(run({db:logoutDB}).title,/重新登录/);
+const freshDB=mock();
+assert.equal(run({...early,action:'prepare',db:freshDB,time:'09:59:30'}).checks.length,1);
+assert.equal(run({...early,db:freshDB,stock:100}).checks.length,0);
+assert.match(run({db:freshDB,action:'stock',trigger:'auto-interval',time:'10:01:00'}).title,/待核验/);
+assert.equal(run({db:freshDB,stock:5,auth:expired}).count,0);
+assert(mod.includes('XDR-Logout') && mod.includes('v=34'));
+console.log('OK guest catalog, login redirects, invalid JSON, zero quota, expiry, logout and recovery');
+const mixed=run({action:'stock',trigger:'button',stock:5,failPhase:3,failStatus:401});
+assert.match(mixed.title,/重新登录/);
+assert(!mixed.content.includes('未领满'));
+const capture=fs.readFileSync(__dirname+'/capture_session.js','utf8');
+const jar=mock();
+jar['xdr.auth34']='12345';
+function visit(headers) {
+  vm.runInNewContext(capture,{$request:{headers},$persistentStore:{read:k=>jar[k],write:(v,k)=>{jar[k]=v;}},$done:()=>{}});
+}
+visit({Cookie:'dummy'});
+assert.equal(jar['xdr.auth34'],'12345');
+visit({Cookie:'changed'});
+assert.equal(jar['xdr.auth34'],'');
+visit({});
+assert.equal(jar['xdr.session.cookie'],'');
+assert.equal(jar['xdr.invalid3'],'1');
+console.log('OK partial 401 response, changed session, removed session');
