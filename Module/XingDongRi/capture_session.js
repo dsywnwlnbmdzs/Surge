@@ -9,7 +9,11 @@
   if (cookie !== ($persistentStore.read("xdr.session.cookie") || "")) {
     $persistentStore.write("", "xdr.auth34");
     $persistentStore.write(String(Date.now()), "xdr.generation34");
-    if (!cookie) {
+    $persistentStore.write("", "xdr.quota34");
+    if (cookie) {
+      // A new session must pass the personal quota check before being trusted.
+      $persistentStore.write("unknown", "xdr.invalid3");
+    } else {
       $persistentStore.write("", "xdr.session.cookie");
       $persistentStore.write("1", "xdr.invalid3");
     }

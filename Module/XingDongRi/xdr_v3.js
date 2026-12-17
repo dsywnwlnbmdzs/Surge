@@ -1,4 +1,4 @@
-// XingDongRi 3.5. Panel refresh timers only render local state.
+// XingDongRi 3.6. Panel refresh timers only render local state.
 (function () {
   const catalog = {"3453": ["QQ音乐豪华绿钻月卡", 1],
     "3432": ["哔哩哔哩月度大会员", 2],
@@ -28,7 +28,7 @@
   const trigger=typeof $trigger==='string'?$trigger:'';
   const tap=trigger==='button';
   const manual=action==='manual', stock=action==='stock' || (manual && mode==='preview'), panel=manual||stock;
-  const observe=action==='observe'||action==='logout', prepare=action==='prepare';
+  const observe=['observe','logout','quota'].includes(action), prepare=action==='prepare';
   const auto=mode==='auto', preview=mode==='preview';
   const item=/^\d{4}$/.test(id) && catalog[id];
   const label=item?item[0]+' ('+id+')':'请检查 product_id';
@@ -146,7 +146,12 @@
   function decode(err,res,body) {
     if (err || !res) return {error:'网络异常或超时'};
     const http=Number(res.status||res.statusCode);
-    if ([401,403,301,302,303,307,308].includes(http)) return {error:'请重新登录或核对访问权限',login:true};
+    if (http===401) return {error:'请重新登录',login:true};
+    if ([301,302,303,307,308].includes(http)) {
+      const headers=res.headers||{};
+      const location=headers.Location||headers.location;
+      return {error:'页面跳转，无法确认登录',login:!location || /login|passport|sign[-_]?in/i.test(location)};
+    }
     if (http!==200) return {error:'服务异常 HTTP '+(http||'未知')};
     let json;
     try { json=JSON.parse(body); } catch (_) {return {error:'返回格式异常，请刷新官方页面',login:/登录|login/i.test(String(body))};}
@@ -169,29 +174,42 @@
     write(last,'');
   }
   function authNotice(expired,notify=true) {
-    return finish(expired?'需重新登录':'会话待核验',expired?guide:'未确认登录，请打开活动页重新验证','warn',notify,true);
+    const tip=expired?guide:'暂时无法核验登录，请稍后重试';
+    return finish(expired?'需重新登录':'会话待核验',tip+(panel && cookie?'\n刷新仅核验，不提交':''),'warn',notify,true);
   }
   // The public catalog is accessible to guests. Only the personal quota endpoint
   // can confirm a session. Zero available claims is a valid signed-in response.
+  function checkQuota(result,next) {
+    if (!current()) return $done({});
+    const data=result.data;
+    if (result.code!=='1' || !data || !/^\d+$/.test(String(data.enjoycollectabletimes))) {
+      // Never carry a previous authentication error into an unrelated network failure.
+      invalidate(!!result.login);
+      if (!panel && !observe && /429|频繁|限流|验证码/.test(result.error||result.msg||'')) write('stop.'+id,day);
+      return authNotice(!!result.login);
+    }
+    if (!fresh() && read('invalid3')) {
+      write(inventory,'');
+      write(scan,'');
+      write(last,'');
+    }
+    write('quota34',Number(data.enjoycollectabletimes));
+    write('auth34',Date.now());
+    write('invalid3','');
+    next();
+  }
   function verify(next) {
     if (scheduled && fresh()) return next();
     $httpClient.get({...options,url:root+'member/func/queryIndexReceive.do',
       headers:{...options.headers,'Cache-Control':'no-cache'}},(e,r,b)=>{
-      if (!current()) return authNotice(read('invalid3')==='1',false);
-      const result=decode(e,r,b);
-      const data=result.data;
-      const valid=result.code==='1' && data && /^\d+$/.test(String(data.enjoycollectabletimes));
-      if (!valid) {
-        const expired=!!result.login || read('invalid3')==='1';
-        invalidate(expired);
-        if (!panel && !observe && /429|频繁|限流|验证码/.test(result.error||result.msg||'')) write('stop.'+id,day);
-        return authNotice(expired);
-      }
-      write('invalid3','');
-      write('quota34',Number(data.enjoycollectabletimes));
-      write('auth34',Date.now());
-      next();
+      if (!current()) return fresh()?finish('会话已更新','旧请求已取消，未提交','info'):authNotice(read('invalid3')==='1',false);
+      return checkQuota(decode(e,r,b),next);
     });
+  }
+  function recovered() {
+    if (read(pending)) return finish('结果待核实','登录已恢复，请先核对上次领取记录','warn',true,true);
+    if (read(monthly)) return finish('本月已处理',read(monthly),'ok',true);
+    return finish('登录已验证','本次只核验，未提交'+(observe && (auto||mode==='manual')?'，面板刷新将提交':''),'ok',true);
   }
   function parseList(result) {
     if (result.login) {
@@ -217,6 +235,17 @@
       const key=Object.keys($request.headers).find(k=>k.toLowerCase()==='cookie');
       if (key && $request.headers[key]!==cookie) return $done({});
     }
+    if (action==='quota') {
+      if (!cookie || typeof $request==='undefined' || !$request.headers) return $done({});
+      const key=Object.keys($request.headers).find(k=>k.toLowerCase()==='cookie');
+      if (!key || $request.headers[key]!==cookie) return $done({});
+      const announce=!fresh();
+      return checkQuota(result,()=>{
+        // Discard older in-flight probes when the official page confirms login.
+        write('generation34',String(Date.now())+'-'+Math.random());
+        return announce?recovered():$done({});
+      });
+    }
     if (action==='logout') {
       if (result.code==='1' || result.login) {
         invalidate(true);
@@ -231,11 +260,12 @@
     if (!cookie) return finish(read('invalid3')==='1'?'需重新登录':'未获取会话',guide,'warn',true,true);
     const row=info.rows.find(x=>String(x.id)===id);
     if (!row && String(result.data.phase)!==String(item[1])) {
-      if (read('invalid3')) return authNotice(read('invalid3')==='1');
+      if (read('invalid3')) return $done({});
       if (!read(inventory)) return finish('会话待核验','请打开第 '+item[1]+' 期查看目标权益','info',true);
       return $done({});
     }
-    return verify(()=>{
+    const verifyList=fresh()?next=>next():verify;
+    return verifyList(()=>{
       remember(row);
       if (read(monthly)) return finish('本月已处理',read(monthly),'ok',true);
       if (read(pending)) return finish('结果待核实','请先核对官方领取记录','warn',true,true);
@@ -254,10 +284,11 @@
   }
   if ((!stock || !tap) && done) return finish('本月已处理',done,'ok',tap);
   if (scheduled && read(pending) && Date.now()-Number(read('attempt.'+id))<8000) return $done({});
+  if (manual && !stock && tap && cookie && read('invalid3')) return verify(recovered);
   if (read('invalid3')==='1' && !stock && read(pending)) return finish('需重新登录','请登录后核对上次领取结果','warn',tap||prepare,true);
   if ((!stock || !tap) && read(pending)) return finish('结果待核实','请查官方记录。确认未受理后用 reset 解锁','warn',tap||prepare,true);
   if (!cookie) return finish(read('invalid3')==='1'?'需重新登录':'未获取会话',guide,'warn',tap||!panel,true);
-  if (read('invalid3') && !stock && !prepare && !(manual && preview && tap))
+  if (read('invalid3') && !stock && !prepare)
     return authNotice(read('invalid3')==='1',tap||prepare||scheduled);
   if (panel && !tap && !fresh()) {
     if (read('invalid3')) return authNotice(read('invalid3')==='1',false);
@@ -275,6 +306,7 @@
     $httpClient.get({...options,url:root+'normal/normalNewProdList?phase='+phase},(e,r,b)=>cb(parseList(decode(e,r,b))));
   }
   function processTarget(info,extra=''){
+    if (!current() && fresh()) return finish('会话已更新','旧请求已取消，未提交','info');
     if (info.login || !current() || read('invalid3')) return authNotice(info.login || read('invalid3')==='1');
     // A delayed rate limit still stops subsequent rounds, even after its slot expired.
     if (!panel && info.error && (info.login || info.error.includes('HTTP 429') || /频繁|限流|验证码/.test(info.error))) {
@@ -348,6 +380,7 @@
     [1,2,3,4].forEach(phase=>query(phase,info=>{
       results[phase]=info;
       if (Object.keys(results).length!==4) return;
+      if (!current() && fresh()) return finish('会话已更新','旧请求已取消，未提交','info');
       if (!current() || read('invalid3')) return authNotice(read('invalid3')==='1');
       let total=0,filled=0,failed=0;
       Object.keys(results).forEach(p=>{

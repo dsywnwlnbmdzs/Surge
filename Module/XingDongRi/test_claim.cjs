@@ -3,7 +3,7 @@ const code = fs.readFileSync(__dirname+'/xdr_v3.js','utf8');
 const catalog = require('./entitlements.js');
 const mock = () => ({'xdr.session.cookie':'dummy'});
 function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==='manual'?'button':'',
-  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,failStatus=500,observeBody,overlap,delay=0,auth={status:'1',data:{enjoycollectabletimes:1}},authHttp=200,date='2026-12-16'}={}) {
+  time='09:59:50',stock=100,status='1',msg='',notify=1,missing=false,row={},http=200,failPhase=0,failStatus=500,observeBody,requestCookie,overlap,delay=0,auth={status:'1',data:{enjoycollectabletimes:1}},authHttp=200,date='2026-12-16'}={}) {
   const checks=[],calls=[], notices=[],results=[],gets=[],logs=[];
   const example={id:+id,stock,isOwn:false,isRandom:false,status:0,isHide:null,...row};
   const bodyFor=phase=>JSON.stringify({status:'1',data:{phase,prodList:missing?[]:
@@ -11,6 +11,7 @@ function run({db=mock(),mode='manual',id='3453',action='manual',trigger=action==
   vm.runInNewContext(code,{
     $argument:'product_id='+id+'&mode='+mode+'&action='+action+'&notify='+notify,
     console:{log:x=>logs.push(x)},
+    $request:{headers:{Cookie:requestCookie||db["xdr.session.cookie"]}},
     $response:{status:http,body:observeBody||bodyFor(1)},
     $trigger:trigger,$cronexp:action==='manual'?undefined:'cron',
     Date:class extends Date {static now(){return Date.parse(date+'T'+time+'+08:00')+(gets.length?delay:0)}},
@@ -202,7 +203,7 @@ assert.equal(run({...early,action:'prepare',db:freshDB,time:'09:59:30'}).checks.
 assert.equal(run({...early,db:freshDB,stock:100}).checks.length,0);
 assert.match(run({db:freshDB,action:'stock',trigger:'auto-interval',time:'10:01:00'}).title,/待核验/);
 assert.equal(run({db:freshDB,stock:5,auth:expired}).count,0);
-assert(mod.includes('XDR-Logout') && mod.includes('xdr_v3.js?v=35'));
+assert(mod.includes('XDR-Logout') && mod.includes('xdr_v3.js?v=36'));
 console.log('OK guest catalog, login redirects, invalid JSON, zero quota, expiry, logout and recovery');
 const mixed=run({action:'stock',trigger:'button',stock:5,failPhase:3,failStatus:401});
 assert.match(mixed.title,/重新登录/);
@@ -240,3 +241,39 @@ const completed=run({db:unified,mode:'auto',trigger:'auto-interval'});
 assert.match(completed.title,/本月已处理/);
 assert(!completed.content.includes('刷新即提交'));
 console.log('OK single panel, preview logs, safe refresh, next slot and monthly completion');
+const personal={action:'quota',observeBody:JSON.stringify({status:'1',data:{enjoycollectabletimes:0}})};
+for(const mode of ['manual','auto']){
+  const session=mock();
+  run({db:session,mode,auth:expired});
+  const retry=run({db:session,mode});
+  assert.equal(retry.checks.length,1);
+  assert.match(retry.title,/登录已验证/);
+  assert.equal(retry.count+retry.gets.length,0);
+  assert.equal(run({db:session,mode}).count,1);
+}
+const back=mock();
+run({db:back,auth:expired});
+assert.match(run({db:back,authHttp:503}).title,/待核验/);
+assert.equal(back['xdr.invalid3'],'unknown');
+assert.equal(run({db:back,...personal,requestCookie:'old'}).notices.length,0);
+assert.equal(back['xdr.invalid3'],'unknown');
+const ok=run({db:back,...personal});
+assert.equal(ok.checks.length+ok.count+ok.gets.length,0);
+assert.equal(back['xdr.invalid3'],'');
+assert.equal(back['xdr.quota34'],'0');
+assert.equal(run({db:back,trigger:'auto-interval'}).count,0);
+run({db:back,auth:expired});
+back['xdr.pending.3453']='pending';
+assert.match(run({db:back}).title,/待核实/);
+assert.equal(back['xdr.pending.3453'],'pending');
+visit({Cookie:'new'});
+assert.equal(jar['xdr.invalid3'],'unknown');
+run({db:jar,...personal});
+assert.equal(jar['xdr.invalid3'],'');
+for(const name of ['XDR-Capture-Session','XDR-Check-Login']){
+  const pattern=mod.split('\n').find(l=>l.startsWith(name+' =')).split('pattern=')[1].split(',script-path')[0];
+  const matches=new RegExp(pattern);
+  assert(matches.test('https://qqt.cmicrwx.cn/2016tyjf/xhmqqthy/member/func/queryIndexReceive.do'));
+  assert(!matches.test('https://qqt.cmicrwx.cn/2016tyjf/xhmqqthy/member/func/other.do'));
+}
+console.log('OK same-session recovery, new session, stale response, zero quota, pending lock, no claim on recovery');
