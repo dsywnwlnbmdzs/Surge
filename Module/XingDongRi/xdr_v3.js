@@ -1,4 +1,4 @@
-// XingDongRi 3.6. Panel refresh timers only render local state.
+// XingDongRi 3.7. Panel refresh timers only render local state.
 (function () {
   const catalog = {"3453": ["QQ音乐豪华绿钻月卡", 1],
     "3432": ["哔哩哔哩月度大会员", 2],
@@ -28,7 +28,7 @@
   const trigger=typeof $trigger==='string'?$trigger:'';
   const tap=trigger==='button';
   const manual=action==='manual', stock=action==='stock' || (manual && mode==='preview'), panel=manual||stock;
-  const observe=['observe','logout','quota'].includes(action), prepare=action==='prepare';
+  const observe=['observe','logout','quota'].includes(action), prepare=action==='prepare', preflight=action==='preflight';
   const auto=mode==='auto', preview=mode==='preview';
   const item=/^\d{4}$/.test(id) && catalog[id];
   const label=item?item[0]+' ('+id+')':'请检查 product_id';
@@ -120,7 +120,7 @@
     console.log('[XDR] '+id+' '+text);
     return finish('等待下一轮',text,'info',round===1);
   }
-  if (!panel && !observe && (!auto || trigger || typeof $cronexp==='undefined' || !clockOK())) return $done({});
+  if (!panel && !observe && (!auto || trigger || typeof $cronexp==='undefined' || (!preflight && !clockOK()))) return $done({});
   if (!item || !Object.prototype.hasOwnProperty.call(modes,mode))
     return finish('参数错误','请检查权益编号和 mode','error',tap);
   const yes=x=>[true,1,'1','true'].includes(x);
@@ -199,7 +199,7 @@
     next();
   }
   function verify(next) {
-    if (scheduled && fresh()) return next();
+    if (scheduled && !preflight && fresh()) return next();
     $httpClient.get({...options,url:root+'member/func/queryIndexReceive.do',
       headers:{...options.headers,'Cache-Control':'no-cache'}},(e,r,b)=>{
       if (!current()) return fresh()?finish('会话已更新','旧请求已取消，未提交','info'):authNotice(read('invalid3')==='1',false);
@@ -272,9 +272,14 @@
       return finish('登录已验证',summary(row)+' · 未提交\n'+(auto?schedule:preview?'预览模式仅查询':'回 Surge 刷新即提交'),'info',true);
     });
   }
+  if (preflight) {
+    // Authentication-only check: never query inventory or submit a claim.
+    if (!cookie) return finish('09:57 登录预检','未获取会话，请打开官方页面登录','warn',true,true);
+    return verify(()=>finish('09:57 登录预检','登录状态正常，等待 10:00 自动领取','ok',true));
+  }
   const done=read(monthly);
   if (scheduled && read(roundKey)===token) return $done({});
-  if (!panel && (done || read('stop.'+id)===day)) return $done({});
+  if (!panel && !preflight && (done || read('stop.'+id)===day)) return $done({});
   if (manual && mode==='reset') {
     if (!tap) return finish('核实后解锁','仅确认官方未受理后刷新，随后改回原模式','warn');
     if (Date.now()-Number(read('attempt.'+id))<20000) return finish('请稍候','提交后 20 秒内不能解锁','warn',true);
